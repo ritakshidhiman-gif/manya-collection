@@ -52,7 +52,13 @@ export default function ManageCatalog() {
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const catalog = catalogQuery.data ?? [];
-  const isAdmin = user?.role === "admin" || user?.email?.trim().toLowerCase() === "ritakshidhiman@gmail.com";
+  const ADMIN_EMAIL = "amitit1988rajput@gmail.com";
+  const ADMIN_PHONE = "9871049488";
+  const normalizedUserPhone = (user as { phone?: string | null } | null)?.phone?.replace(/\D/g, "") ?? "";
+  const isAdmin =
+    user?.role === "admin" ||
+    user?.email?.trim().toLowerCase() === ADMIN_EMAIL ||
+    (normalizedUserPhone !== "" && normalizedUserPhone.endsWith(ADMIN_PHONE));
   const ordersQuery = trpc.orders.list.useQuery(undefined, { enabled: isAdmin });
   const updateOrderStatus = trpc.orders.updateStatus.useMutation({
     onSuccess: async () => {
