@@ -45,7 +45,13 @@ function formatPrice(value: number) {
 
 export default function Home() {
   const { user, loading: authLoading, logout, refresh } = useAuth();
-  const isOwnerAdmin = user?.role === "admin" || user?.email?.trim().toLowerCase() === "ritakshidhiman@gmail.com";
+  const ADMIN_EMAIL = "amitit1988rajput@gmail.com";
+const ADMIN_PHONE = "9871049488";
+const normalizedUserPhone = (user as { phone?: string | null } | null)?.phone?.replace(/\D/g, "") ?? "";
+const isOwnerAdmin =
+  user?.role === "admin" ||
+  user?.email?.trim().toLowerCase() === ADMIN_EMAIL ||
+  (normalizedUserPhone !== "" && normalizedUserPhone.endsWith(ADMIN_PHONE));
   const requestEmailOtp = trpc.auth.requestEmailOtp.useMutation();
   const verifyEmailOtp = trpc.auth.verifyEmailOtp.useMutation();
   const { data: remoteCatalog } = trpc.catalog.list.useQuery();
