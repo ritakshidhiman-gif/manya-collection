@@ -42,12 +42,14 @@ export const appRouter = router({
           const product = productById.get(item.productId);
           if (!product) throw new TRPCError({ code: "BAD_REQUEST", message: "One of the selected designs is no longer available." });
           return { productId: product.id, productName: product.name, quantity: item.quantity, unitPrice: product.price, size: item.size, color: product.color };
+        }));
         const subtotal = orderItemsInput.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
         const orderNumber = `MC-${Date.now()}-${randomInt(1000, 10000)}`;
         const razorpayResponse = await fetch("https://api.razorpay.com/v1/orders", {
           method: "POST",
           headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`, "Content-Type": "application/json" },
           body: JSON.stringify({ amount: subtotal * 100, currency: "INR", receipt: orderNumber, notes: { brand: "Manya Collection", customerEmail: input.customerEmail } }),
+        });
         const razorpayOrder = await razorpayResponse.json() as { id?: string; amount?: number; currency?: string; error?: { description?: string } };
         if (!razorpayResponse.ok || !razorpayOrder.id) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: razorpayOrder.error?.description || "Unable to start payment. Please try again." });
 
@@ -115,6 +117,7 @@ export const appRouter = router({
           image: input.image,
           badge: input.badge,
           description: input.description,
+        });
         if (!row) throw new Error("Catalog product was not created");
         return { ...row, id: String(row.id), sizes: JSON.parse(row.sizes) as string[] };
       }),
@@ -159,6 +162,7 @@ export const appRouter = router({
             throw new TRPCError({
               code: "UNAUTHORIZED",
               message: "Admin passphrase or 8-digit PIN does not match.",
+            });
           }
         }
 
@@ -172,6 +176,8 @@ export const appRouter = router({
             role,
             loginMethod: isAdminAttempt ? "admin-pin" : "direct-email",
             lastSignedIn: new Date(),
+              });
+
         } catch (dbErr) {
           console.warn("[Auth] upsertUser skipped:", dbErr);
         }
@@ -185,7 +191,8 @@ export const appRouter = router({
             path: "/",
             httpOnly: false,
             sameSite: "lax",
-            maxAge: ONE_YEAR_MS,
+          maxAge: ONE_YEAR_MS,
+        });
         }
 
         return { success: true as const, isAdmin: isAdminAttempt };
@@ -199,14 +206,6 @@ export const appRouter = router({
       } as const;
     }),
   }),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
-    }),
-  }),
 
   // TODO: add feature routers here, e.g.
   // todo: router({
@@ -214,6 +213,9 @@ export const appRouter = router({
   //     db.getUserTodos(ctx.user.id)
   //   ),
   // }),
+
+
+
 
 });
 
