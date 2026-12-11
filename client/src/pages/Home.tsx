@@ -178,10 +178,20 @@ export default function Home() {
 
   const submitLoginDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const cleanName = loginName.trim();
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    if (cleanName.length < 2) {
+      toast.error("Please enter your name (at least 2 characters).");
+      return;
+    }
+    if (!cleanEmail) {
+      toast.error("Please enter a valid email address.");
+      return;
+    }
     try {
       const result = await loginDirect.mutateAsync({
-        name: loginName,
-        email: loginEmail,
+        name: cleanName,
+        email: cleanEmail,
         passphrase: isAdminEmailEntered ? loginPassphrase : undefined,
         pin: isAdminEmailEntered ? loginPin : undefined,
       });
@@ -198,7 +208,12 @@ export default function Home() {
         }
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not sign in.");
+      const rawMsg = error instanceof Error ? error.message : "";
+      const friendlyMsg =
+        !rawMsg || /pattern/i.test(rawMsg)
+          ? "Could not sign in. Please check your details and try again."
+          : rawMsg;
+      toast.error(friendlyMsg);
     }
   };
 
