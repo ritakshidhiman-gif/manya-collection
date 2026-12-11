@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
-import { createCatalogProduct, createEmailOtpChallenge, consumeEmailOtpChallenge, createPendingOrder, deleteCatalogProduct, getCatalogProductsByIds, getLatestEmailOtpChallenge, incrementEmailOtpAttempts, listCatalogProducts, listOrders, markPaymentCaptured, markPaymentFailed, updateOrderStatus, upsertUser } from "./db";
+import { createCatalogProduct, createPendingOrder, deleteCatalogProduct, getCatalogProductsByIds, listCatalogProducts, listOrders, markPaymentCaptured, markPaymentFailed, updateOrderStatus, upsertUser } from "./db";
 import { sdk } from "./_core/sdk";
 import { commerceRouter } from "./routers/commerce";
 import { storagePut } from "./storage";
@@ -13,7 +13,7 @@ import { storagePut } from "./storage";
 export const orderStatusSchema = z.enum(["pending_payment", "processing", "completed", "failed", "cancelled"]);
 
 export const appRouter = router({
-    // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
+  // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
   // Retained for the injected compatibility context; Manya storefront checkout uses checkout.* below.
   commerce: commerceRouter,
@@ -138,53 +138,47 @@ export const appRouter = router({
       .input(z.object({ id: z.number().int().positive() }))
       .mutation(async ({ input }) => deleteCatalogProduct(input.id)),
   }),
+
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    requestEmailOtp: publicProcedure
-      .input(z.object({ name: z.string().trim().min(2).max(160), email: z.string().trim().toLowerCase().email().max(320) }))
-      .mutation(async ({ input }) => {
-        const apiKey = process.env.RESEND_API_KEY;
-        const fromEmail = process.env.RESEND_FROM_EMAIL;
-        if (!apiKey || !fromEmail) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Email sign-in is not configured yet." });
-
-        const code = randomInt(100000, 1000000).toString();
-        const codeHash = createHash("sha256").update(code).digest("hex");
-        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-        await createEmailOtpChallenge({ email: input.email, name: input.name, codeHash, expiresAt, attempts: 0 });
-
-        const response = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [input.email],
-            subject: "Your Manya Collection verification code",
-            html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937"><p style="letter-spacing:.12em;text-transform:uppercase;font-size:11px;color:#a27a2a">Manya Collection</p><h1 style="font-size:28px;margin:24px 0 12px">Your verification code</h1><p>Hi ${input.name.replace(/[&<>\"']/g, "")}, use this code to continue signing in:</p><p style="font-size:34px;letter-spacing:.3em;font-weight:700;margin:28px 0">${code}</p><p style="color:#6b7280">This code expires in 10 minutes. If you did not request it, you can ignore this email.</p></div>`,
-          }),
-        });
-        if (!response.ok) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "We could not send the verification email. Please try again." });
-        return { success: true as const, email: input.email, expiresInSeconds: 600 };
-      }),
-    verifyEmailOtp: publicProcedure
-      .input(z.object({ email: z.string().trim().toLowerCase().email().max(320), code: z.string().regex(/^\d{6}$/) }))
+    loginDirect: publicProcedure
+      .input(z.object({
+        name: z.string().trim().min(2).max(160),
+        email: z.string().trim().toLowerCase().email().max(320),
+        passphrase: z.string().optional(),
+        pin: z.string().optional(),
+      }))
       .mutation(async ({ input, ctx }) => {
-        const challenge = await getLatestEmailOtpChallenge(input.email);
-        if (!challenge || challenge.expiresAt.getTime() < Date.now()) throw new TRPCError({ code: "BAD_REQUEST", message: "That code has expired. Please request a new one." });
-        if (challenge.attempts >= 5) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many incorrect attempts. Please request a new code." });
+        const adminEmail = (process.env.OWNER_EMAIL || "amit1988rajput@gmail.com").trim().toLowerCase();
+        const adminPassphrase = (process.env.MNY_ADMIN_PASSPHRASE || "Iamkingofmylife").trim();
+        const adminPin = (process.env.MNY_ADMIN_RITA_PIN || "74880988").trim();
+        const isAdminAttempt = input.email === adminEmail;
 
-        const expected = Buffer.from(challenge.codeHash, "hex");
-        const actual = Buffer.from(createHash("sha256").update(input.code).digest("hex"), "hex");
-        if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-          await incrementEmailOtpAttempts(challenge.id);
-          throw new TRPCError({ code: "BAD_REQUEST", message: "That code is not correct." });
+        if (isAdminAttempt) {
+          if (
+            (input.passphrase || "").trim() !== adminPassphrase ||
+            (input.pin || "").trim() !== adminPin
+          ) {
+            throw new TRPCError({
+              code: "UNAUTHORIZED",
+              message: "Admin passphrase or 8-digit PIN does not match.",
+            });
+          }
         }
 
         const openId = `email:${createHash("sha256").update(input.email).digest("hex").slice(0, 56)}`;
-        await upsertUser({ openId, name: challenge.name, email: input.email, loginMethod: "email-otp", lastSignedIn: new Date() });
-        const sessionToken = await sdk.createSessionToken(openId, { name: challenge.name, expiresInMs: ONE_YEAR_MS });
+        const role = isAdminAttempt ? "admin" : "user";
+        await upsertUser({
+          openId,
+          name: input.name,
+          email: input.email,
+          role,
+          loginMethod: isAdminAttempt ? "admin-pin" : "direct-email",
+          lastSignedIn: new Date(),
+        });
+        const sessionToken = await sdk.createSessionToken(openId, { name: input.name, expiresInMs: ONE_YEAR_MS });
         ctx.res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
-        await consumeEmailOtpChallenge(challenge.id);
-        return { success: true as const };
+        return { success: true as const, isAdmin: isAdminAttempt };
       }),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);

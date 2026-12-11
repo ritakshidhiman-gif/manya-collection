@@ -45,17 +45,16 @@ function formatPrice(value: number) {
 
 export default function Home() {
   const { user, loading: authLoading, logout, refresh } = useAuth();
-  const ADMIN_EMAIL = "amitit1988rajput@gmail.com";
-const ADMIN_PHONE = "9871049488";
-const normalizedUserPhone = (user as { phone?: string | null } | null)?.phone?.replace(/\D/g, "") ?? "";
-const isOwnerAdmin =
-  user?.role === "admin" ||
-  user?.email?.trim().toLowerCase() === ADMIN_EMAIL ||
-  (normalizedUserPhone !== "" && normalizedUserPhone.endsWith(ADMIN_PHONE));
-  const requestEmailOtp = trpc.auth.requestEmailOtp.useMutation();
-  const verifyEmailOtp = trpc.auth.verifyEmailOtp.useMutation();
+  const ADMIN_EMAIL = "amit1988rajput@gmail.com";
+  const ADMIN_PHONE = "9871049488";
+  const normalizedUserPhone = (user as { phone?: string | null } | null)?.phone?.replace(/\D/g, "") ?? "";
+  const isOwnerAdmin =
+    user?.role === "admin" ||
+    user?.email?.trim().toLowerCase() === ADMIN_EMAIL ||
+    (normalizedUserPhone !== "" && normalizedUserPhone.endsWith(ADMIN_PHONE));
+  const loginDirect = trpc.auth.loginDirect.useMutation();
   const { data: remoteCatalog } = trpc.catalog.list.useQuery();
-  
+
   const catalog: CatalogProduct[] = remoteCatalog?.map((product) => ({
     ...product,
     id: String(product.id),
@@ -81,20 +80,21 @@ const isOwnerAdmin =
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [loginStep, setLoginStep] = useState<"details" | "code">("details");
   const [loginName, setLoginName] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
-  const [loginCode, setLoginCode] = useState("");
+  const [loginPassphrase, setLoginPassphrase] = useState("");
+  const [loginPin, setLoginPin] = useState("");
+  const isAdminEmailEntered = loginEmail.trim().toLowerCase() === ADMIN_EMAIL;
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [checkoutDetails, setCheckoutDetails] = useState({ 
-    customerName: "", 
-    customerEmail: "", 
-    customerPhone: "", 
-    addressLine1: "", 
-    city: "", 
-    state: "", 
-    postalCode: "" 
+  const [checkoutDetails, setCheckoutDetails] = useState({
+    customerName: "",
+    customerEmail: "",
+    customerPhone: "",
+    addressLine1: "",
+    city: "",
+    state: "",
+    postalCode: "",
   });
 
   const openWhatsApp = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -167,36 +167,38 @@ const isOwnerAdmin =
 
   const openLogin = () => {
     setLoginOpen(true);
-    setLoginStep("details");
-    setLoginCode("");
+    setLoginPassphrase("");
+    setLoginPin("");
   };
 
   const closeLogin = () => {
-    if (requestEmailOtp.isPending || verifyEmailOtp.isPending) return;
+    if (loginDirect.isPending) return;
     setLoginOpen(false);
   };
 
   const submitLoginDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     try {
-      await requestEmailOtp.mutateAsync({ name: loginName, email: loginEmail });
-      setLoginStep("code");
-      toast.success("Verification code sent", { description: `Check ${loginEmail.trim().toLowerCase()}.` });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "We could not send your code.");
-    }
-  };
-
-  const submitLoginCode = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    try {
-      await verifyEmailOtp.mutateAsync({ email: loginEmail, code: loginCode });
+      const result = await loginDirect.mutateAsync({
+        name: loginName,
+        email: loginEmail,
+        passphrase: isAdminEmailEntered ? loginPassphrase : undefined,
+        pin: isAdminEmailEntered ? loginPin : undefined,
+      });
       await refresh();
       setLoginOpen(false);
-      setLoginCode("");
-      toast.success("Welcome to Manya Collection", { description: "Your account is now signed in." });
+      setLoginPassphrase("");
+      setLoginPin("");
+      toast.success(
+        result.isAdmin ? "Welcome Admin Amit!" : "Welcome to Manya Collection",
+        {
+          description: result.isAdmin
+            ? "Use the + button next to WhatsApp to add or delete suits."
+            : "Your account is now signed in.",
+        }
+      );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "That code could not be verified.");
+      toast.error(error instanceof Error ? error.message : "Could not sign in.");
     }
   };
 
@@ -215,7 +217,7 @@ const isOwnerAdmin =
     setShowPaymentModal(false);
     setBagItems([]);
     toast.success("Payment Received Successfully!", {
-      description: "Thank you for your order. We will ship your Manya designs soon."
+      description: "Thank you for your order. We will ship your Manya designs soon.",
     });
   };
 
@@ -249,17 +251,31 @@ const isOwnerAdmin =
             <button onClick={() => scrollTo("categories")}>Collections <ChevronDown size={14} /></button>
           </nav>
           <div className="header-tools">
-            <a 
-              href="https://wa.me/919871049488" 
-              onClick={openWhatsApp}
-              className="header-tool"
-              style={{ display: "flex", alignItems: "center", gap: "0.25rem", color: "#25D366", fontWeight: 600, textDecoration: "none" }}
-            >
-              <MessageCircle size={19} />
-              <span>WhatsApp us</span>
-            </a>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+              <a
+                href="https://wa.me/919871049488"
+                onClick={openWhatsApp}
+                className="header-tool"
+                style={{ display: "flex", alignItems: "center", gap: "0.25rem", color: "#25D366", fontWeight: 600, textDecoration: "none" }}
+              >
+                <MessageCircle size={19} />
+                <span>WhatsApp us</span>
+              </a>
+              {!authLoading && isOwnerAdmin && (
+                <button
+                  type="button"
+                  className="header-tool admin-add-tool"
+                  aria-label="Add or delete suits"
+                  title="Add or delete suits"
+                  onClick={() => window.location.assign("/manage-catalog")}
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}
+                >
+                  <Plus size={19} />
+                </button>
+              )}
+            </div>
             <button className="header-tool search-tool" onClick={() => setSearchOpen(true)}><Search size={19} /><span>Search</span></button>
-            <button className="header-tool" aria-label={user ? "Signed in account" : "Sign in"} onClick={() => { if (user) { toast(`Signed in as ${user.name || user.email || "Manya customer"}`); } else { openLogin(); } }}><UserRound size={19} /><span className="account-tool-label">{user ? "Account" : "Sign in"}</span></button>{!authLoading && isOwnerAdmin && <button className="header-tool admin-add-tool" aria-label="Add a new suit" title="Add a new suit" onClick={() => window.location.assign("/manage-catalog")}><Plus size={19} /><span>Add suit</span></button>}
+            <button className="header-tool" aria-label={user ? "Signed in account" : "Sign in"} onClick={() => { if (user) { toast(`Signed in as ${user.name || user.email || "Manya customer"}`); } else { openLogin(); } }}><UserRound size={19} /><span className="account-tool-label">{user ? "Account" : "Sign in"}</span></button>
             <button className="header-tool bag-tool" aria-label={`Open bag with ${bagItems.length} items`} onClick={() => setBagOpen(true)}><ShoppingBag size={19} /><span>Bag</span><b>{String(bagItems.length).padStart(2, "0")}</b></button>
           </div>
         </div>
@@ -270,7 +286,76 @@ const isOwnerAdmin =
 
       {searchOpen && <div className="manya-overlay search-overlay" role="dialog" aria-modal="true" aria-label="Search"><div className="search-modal"><div className="modal-head"><span className="mini-label">SEARCH THE COLLECTION</span><button onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={22} /></button></div><div className="search-field"><Search size={21} /><input autoFocus placeholder="Search suits, colors, occasions..." /><span>ESC</span></div><p>Try “cotton”, “festive”, or “mustard”.</p><button className="text-arrow" onClick={() => { setSearchOpen(false); scrollTo("shop"); }}>Browse all designs <ArrowRight size={16} /></button></div></div>}
 
-      {loginOpen && <div className="manya-overlay login-overlay" role="dialog" aria-modal="true" aria-labelledby="login-title"><div className="login-modal"><div className="modal-head"><div><span className="mini-label">MANYA CUSTOMER ACCOUNT</span><h2 id="login-title">{loginStep === "details" ? "Welcome in." : "Check your inbox."}</h2></div><button onClick={closeLogin} aria-label="Close sign in"><X size={22} /></button></div>{loginStep === "details" ? <form className="login-form" onSubmit={submitLoginDetails}><p>Sign in with your own email address. We’ll send a one-time verification code to confirm it’s you.</p><label>Your name<input required minLength={2} value={loginName} onChange={(event) => setLoginName(event.target.value)} placeholder="Enter your name" /></label><label>Email address<input required type="email" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} placeholder="you@example.com" /></label><button className="gold-button" type="submit" disabled={requestEmailOtp.isPending}>{requestEmailOtp.isPending ? "Sending code…" : "Send verification code"} <ArrowRight size={16} /></button></form> : <form className="login-form" onSubmit={submitLoginCode}><p>Enter the six-digit code we sent to <strong>{loginEmail}</strong>.</p><label>Verification code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={loginCode} onChange={(event) => setLoginCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" autoFocus /></label><button className="gold-button" type="submit" disabled={verifyEmailOtp.isPending}>{verifyEmailOtp.isPending ? "Checking code…" : "Confirm email"} <Check size={16} /></button><button className="login-back-button" type="button" onClick={() => setLoginStep("details")}>Use a different email</button></form>}</div></div>}
+      {loginOpen && (
+        <div className="manya-overlay login-overlay" role="dialog" aria-modal="true" aria-labelledby="login-title">
+          <div className="login-modal">
+            <div className="modal-head">
+              <div>
+                <span className="mini-label">{isAdminEmailEntered ? "MANYA ADMIN ACCESS" : "MANYA CUSTOMER ACCOUNT"}</span>
+                <h2 id="login-title">{isAdminEmailEntered ? "Admin Sign In." : "Welcome in."}</h2>
+              </div>
+              <button onClick={closeLogin} aria-label="Close sign in"><X size={22} /></button>
+            </div>
+            <form className="login-form" onSubmit={submitLoginDetails}>
+              <p>
+                {isAdminEmailEntered
+                  ? "Enter your admin passphrase and 8-digit PIN to unlock suit management."
+                  : "Sign in directly with your name and email address."}
+              </p>
+              <label>
+                Your name
+                <input
+                  required
+                  minLength={2}
+                  value={loginName}
+                  onChange={(event) => setLoginName(event.target.value)}
+                  placeholder="Enter your name"
+                />
+              </label>
+              <label>
+                Email address
+                <input
+                  required
+                  type="email"
+                  value={loginEmail}
+                  onChange={(event) => setLoginEmail(event.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              {isAdminEmailEntered && (
+                <>
+                  <label>
+                    Passphrase
+                    <input
+                      required
+                      type="password"
+                      value={loginPassphrase}
+                      onChange={(event) => setLoginPassphrase(event.target.value)}
+                      placeholder="Enter passphrase"
+                    />
+                  </label>
+                  <label>
+                    8-Digit PIN
+                    <input
+                      required
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]{8}"
+                      maxLength={8}
+                      value={loginPin}
+                      onChange={(event) => setLoginPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                      placeholder="••••••••"
+                    />
+                  </label>
+                </>
+              )}
+              <button className="gold-button" type="submit" disabled={loginDirect.isPending}>
+                {loginDirect.isPending ? "Signing in…" : isAdminEmailEntered ? "Verify & Login" : "Sign in"} <ArrowRight size={16} />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       <main id="home">
         <section className="manya-hero">
@@ -320,7 +405,7 @@ const isOwnerAdmin =
                           backgroundColor: "rgba(255, 255, 255, 0.9)",
                           color: "#111",
                           boxShadow: "0 2px 4px rgba(0,0,0,0.15)",
-                          lineHeight: 1
+                          lineHeight: 1,
                         }}
                       >
                         {currentCount}
@@ -349,8 +434,8 @@ const isOwnerAdmin =
           <div className="footer-socials">
             <button onClick={() => toast("Instagram is coming soon")}>Instagram</button>
             <button onClick={() => toast("Facebook is coming soon")}>Facebook</button>
-            <a 
-              href="https://wa.me/919871049488" 
+            <a
+              href="https://wa.me/919871049488"
               onClick={openWhatsApp}
               style={{ color: "inherit", textDecoration: "none" }}
             >
@@ -399,7 +484,7 @@ const isOwnerAdmin =
                         </p>
                         <strong>{formatPrice(item.price)}</strong>
                       </div>
-                      <button 
+                      <button
                         onClick={() => setBagItems((prev) => prev.filter((_, i) => i !== idx))}
                         style={{ border: "none", background: "none", cursor: "pointer", color: "#888" }}
                       >
@@ -416,8 +501,8 @@ const isOwnerAdmin =
                       {formatPrice(bagItems.reduce((acc, curr) => acc + curr.price, 0))}
                     </span>
                   </div>
-                  <button 
-                    className="gold-button" 
+                  <button
+                    className="gold-button"
                     style={{ width: "100%" }}
                     onClick={() => {
                       setBagOpen(false);
@@ -467,8 +552,8 @@ const isOwnerAdmin =
       {showPaymentModal && (
         <div className="manya-overlay login-overlay" role="dialog" aria-modal="true">
           <div className="login-modal" style={{ maxWidth: "420px", textAlign: "center", position: "relative", padding: "2rem 1.5rem" }}>
-            <button 
-              onClick={() => setShowPaymentModal(false)} 
+            <button
+              onClick={() => setShowPaymentModal(false)}
               aria-label="Close payment modal"
               style={{ position: "absolute", top: "1rem", right: "1rem", background: "none", border: "none", cursor: "pointer" }}
             >
@@ -484,9 +569,9 @@ const isOwnerAdmin =
             </p>
 
             <div style={{ background: "#fcf8f2", border: "1px solid #e8d7be", padding: "1.25rem", borderRadius: "12px", display: "inline-block", marginBottom: "1.25rem" }}>
-              <img 
-                src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=upi://pay?pa=9871049488@upi&pn=ManyaCollection" 
-                alt="UPI QR Code" 
+              <img
+                src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=upi://pay?pa=9871049488@upi&pn=ManyaCollection"
+                alt="UPI QR Code"
                 style={{ width: "160px", height: "160px", borderRadius: "8px", margin: "0 auto", display: "block" }}
               />
               <p style={{ fontSize: "0.8rem", fontFamily: "monospace", marginTop: "0.75rem", fontWeight: "600", color: "#7a5518" }}>
@@ -502,8 +587,8 @@ const isOwnerAdmin =
               <span style={{ background: "#eee", padding: "0.25rem 0.5rem", borderRadius: "4px" }}>NetBanking</span>
             </div>
 
-            <button 
-              className="gold-button" 
+            <button
+              className="gold-button"
               style={{ width: "100%", padding: "0.85rem" }}
               onClick={handlePaymentConfirm}
             >
